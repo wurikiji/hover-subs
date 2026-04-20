@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "Hover Subs",
+  "version": "0.1.0",
+  "description": "Show original or back-translated text when hovering translated content with Ctrl + Option.",
+  "action": {
+    "default_popup": "index.html"
+  },
+  "permissions": ["storage"],
+  "host_permissions": ["<all_urls>"],
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["content.js"],
+      "run_at": "document_start",
+      "all_frames": true
+    }
+  ]
+}

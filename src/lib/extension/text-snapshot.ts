@@ -1,0 +1,175 @@
+import type { HoverTarget } from './dom-types';
+
+type TrackedRecord = {
+  originalText: string;
+  currentText: string;
+};
+
+function normalizeText(text: string | null | undefined): string {
+  return (text ?? '').trim();
+}
+
+function isTrackableTextNode(node: Node): node is Text {
+  return node.nodeType === Node.TEXT_NODE && !!node.parentElement && !['SCRIPT', 'STYLE', 'NOSCRIPT'].includes(node.parentElement.tagName);
+}
+
+function isEditableElement(node: Node): node is HTMLInputElement | HTMLTextAreaElement | HTMLElement {
+  if (!(node instanceof HTMLElement)) {
+    return false;
+  }
+
+  return (
+    node instanceof HTMLTextAreaElement ||
+    (node instanceof HTMLInputElement && /^(text|search|email|url|tel)$/i.test(node.type || 'text')) ||
+    node.isContentEditable
+  );
+}
+
+function readEditableValue(node: HTMLInputElement | HTMLTextAreaElement | HTMLElement): string {
+  if (node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement) {
+    return normalizeText(node.value);
+  }
+
+  return normalizeText(node.textContent);
+}
+
+function normalizeLanguage(language: string | null | undefined): string | null {
+  const value = (language ?? '').trim();
+  if (!value) {
+    return null;
+  }
+
+  return value.split('-')[0].toLowerCase();
+}
+
+export class TextSnapshotRegistry {
+  private readonly textRecords = new WeakMap<Text, TrackedRecord>();
+  private readonly elementRecords = new WeakMap<HTMLElement | HTMLInputElement | HTMLTextAreaElement, TrackedRecord>();
+
+  scan(root: ParentNode): void {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_ALL);
+
+    let current: Node | null = walker.currentNode;
+    while (current) {
+      if (isTrackableTextNode(current)) {
+        this.captureTextNode(current);
+      } else if (isEditableElement(current)) {
+        this.captureEditableElement(current);
+      }
+
+      current = walker.nextNode();
+    }
+  }
+
+  captureTextNode(node: Text): void {
+    const text = normalizeText(node.textContent);
+    if (!text) {
+      return;
+    }
+
+    const existing = this.textRecords.get(node);
+    if (existing) {
+      existing.currentText = text;
+      return;
+    }
+
+    this.textRecords.set(node, {
+      originalText: text,
+      currentText: text
+    });
+  }
+
+  captureEditableElement(node: HTMLInputElement | HTMLTextAreaElement | HTMLElement): void {
+    const text = readEditableValue(node);
+    if (!text) {
+      return;
+    }
+
+    const existing = this.elementRecords.get(node);
+    if (existing) {
+      existing.currentText = text;
+      return;
+    }
+
+    this.elementRecords.set(node, {
+      originalText: text,
+      currentText: text
+    });
+  }
+
+  captureMutation(record: MutationRecord): void {
+    if (record.type === 'characterData' && record.target instanceof Text) {
+      this.captureTextNode(record.target);
+      return;
+    }
+
+    if (record.type === 'childList') {
+      record.addedNodes.forEach((node) => {
+        if (node instanceof Element || node instanceof DocumentFragment) {
+          this.scan(node);
+        } else if (node instanceof Text) {
+          this.captureTextNode(node);
+        }
+      });
+    }
+  }
+
+  resolveHoverTarget(target: EventTarget | null): HoverTarget | null {
+    if (!(target instanceof Node)) {
+      return null;
+    }
+
+    if (target instanceof Text) {
+      const record = this.textRecords.get(target);
+      if (!record) {
+        return null;
+      }
+
+      return {
+        anchor: target.parentElement ?? target,
+        currentText: record.currentText,
+        originalText: record.originalText,
+        sourceLanguage: this.resolveLanguage(target.parentElement)
+      };
+    }
+
+    if (isEditableElement(target)) {
+      this.captureEditableElement(target);
+      const record = this.elementRecords.get(target);
+      if (!record) {
+        return null;
+      }
+
+      return {
+        anchor: target,
+        currentText: record.currentText,
+        originalText: record.originalText,
+        sourceLanguage: this.resolveLanguage(target)
+      };
+    }
+
+    const directText = Array.from(target.childNodes).find((node) => node instanceof Text && normalizeText(node.textContent));
+    if (directText instanceof Text) {
+      this.captureTextNode(directText);
+      return this.resolveHoverTarget(directText);
+    }
+
+    if (target instanceof Element) {
+      const editableAncestor = target.closest('textarea, input, [contenteditable=""], [contenteditable="true"]');
+      if (editableAncestor && isEditableElement(editableAncestor)) {
+        return this.resolveHoverTarget(editableAncestor);
+      }
+    }
+
+    return null;
+  }
+
+  private resolveLanguage(node: Element | null | undefined): string | null {
+    const nearest = node?.closest('[lang]');
+    if (nearest) {
+      return normalizeLanguage(nearest.getAttribute('lang'));
+    }
+
+    return normalizeLanguage(document.documentElement.lang);
+  }
+}
