@@ -1,5 +1,40 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
+  import { DEFAULT_SETTINGS, type HoverSettings, saveSettings, loadSettings, type ModifierKey } from '$lib/extension/settings';
+
   const hasTranslator = typeof window !== 'undefined' && 'Translator' in window;
+  const modifierLabels: Record<ModifierKey, string> = {
+    ctrl: 'Control',
+    alt: 'Option / Alt',
+    shift: 'Shift',
+    meta: 'Command / Meta'
+  };
+
+  let settings: HoverSettings = DEFAULT_SETTINGS;
+  let saving = false;
+
+  onMount(async () => {
+    settings = await loadSettings();
+  });
+
+  async function updateModifier(key: ModifierKey, enabled: boolean) {
+    const nextSettings: HoverSettings = {
+      modifiers: {
+        ...settings.modifiers,
+        [key]: enabled
+      }
+    };
+
+    const activeCount = Object.values(nextSettings.modifiers).filter(Boolean).length;
+    settings = activeCount > 0 ? nextSettings : settings;
+    if (activeCount === 0) {
+      return;
+    }
+
+    saving = true;
+    await saveSettings(nextSettings);
+    saving = false;
+  }
 </script>
 
 <svelte:head>
@@ -10,6 +45,26 @@
   <p class="eyebrow">Chrome extension</p>
   <h1>Hover Subs</h1>
   <p class="lede">Hold <strong>Ctrl</strong> + <strong>Option</strong> and hover translated text to reveal the original text.</p>
+
+  <section class="card">
+    <h2>Hover shortcut</h2>
+    <p class="helper">Choose one or more modifier keys. At least one key must stay enabled.</p>
+
+    <div class="toggles">
+      {#each Object.entries(modifierLabels) as [key, label]}
+        <label class="toggle">
+          <input
+            type="checkbox"
+            checked={settings.modifiers[key as ModifierKey]}
+            on:change={(event) => updateModifier(key as ModifierKey, (event.currentTarget as HTMLInputElement).checked)}
+          />
+          <span>{label}</span>
+        </label>
+      {/each}
+    </div>
+
+    <p class="status">{saving ? 'Saving shortcut...' : 'Shortcut saved to Chrome sync storage.'}</p>
+  </section>
 
   <section class="card">
     <h2>How it works</h2>
@@ -76,5 +131,32 @@
     margin: 0;
     font-size: 13px;
     line-height: 1.45;
+  }
+
+  .helper {
+    margin-bottom: 10px;
+  }
+
+  .toggles {
+    display: grid;
+    gap: 8px;
+  }
+
+  .toggle {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 13px;
+  }
+
+  .toggle input {
+    width: 16px;
+    height: 16px;
+    accent-color: #c2410c;
+  }
+
+  .status {
+    margin-top: 10px;
+    color: #9a3412;
   }
 </style>

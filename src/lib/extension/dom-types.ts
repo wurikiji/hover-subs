@@ -8,6 +8,8 @@ export interface HoverTarget {
 export interface PointerSnapshot {
   ctrlKey: boolean;
   altKey: boolean;
+  shiftKey?: boolean;
+  metaKey?: boolean;
   clientX: number;
   clientY: number;
   target: EventTarget | null;
@@ -16,6 +18,8 @@ export interface PointerSnapshot {
 export interface ModifierSnapshot {
   ctrlKey: boolean;
   altKey: boolean;
+  shiftKey?: boolean;
+  metaKey?: boolean;
 }
 
 export interface TooltipAdapter {

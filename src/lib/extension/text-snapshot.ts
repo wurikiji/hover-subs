@@ -42,6 +42,20 @@ function normalizeLanguage(language: string | null | undefined): string | null {
   return value.split('-')[0].toLowerCase();
 }
 
+function findTextNodeInSubtree(node: Node): Text | null {
+  const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+  let current = walker.nextNode();
+  while (current) {
+    if (current instanceof Text && normalizeText(current.textContent)) {
+      return current;
+    }
+
+    current = walker.nextNode();
+  }
+
+  return null;
+}
+
 export class TextSnapshotRegistry {
   private readonly textRecords = new WeakMap<Text, TrackedRecord>();
   private readonly elementRecords = new WeakMap<HTMLElement | HTMLInputElement | HTMLTextAreaElement, TrackedRecord>();
@@ -148,10 +162,10 @@ export class TextSnapshotRegistry {
       };
     }
 
-    const directText = Array.from(target.childNodes).find((node) => node instanceof Text && normalizeText(node.textContent));
-    if (directText instanceof Text) {
-      this.captureTextNode(directText);
-      return this.resolveHoverTarget(directText);
+    const nestedText = findTextNodeInSubtree(target);
+    if (nestedText) {
+      this.captureTextNode(nestedText);
+      return this.resolveHoverTarget(nestedText);
     }
 
     if (target instanceof Element) {

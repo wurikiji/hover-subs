@@ -1,6 +1,6 @@
 # Hover Subs
 
-Chrome extension that shows original or back-translated text in a tooltip when you hold `Ctrl` + `Option` and hover translated page text.
+Chrome extension that shows original or back-translated text in a tooltip when you hold your configured modifier keys and hover translated page text.
 
 ## Development
 
@@ -21,7 +21,7 @@ bun run build
 ## Usage
 
 1. Let Chrome translate a page into English.
-2. Hold `Ctrl` + `Option`.
+2. Open the extension popup and choose the modifier keys you want to use.
 3. Hover translated text.
 
 The extension first tries to recover the exact original text from the page. If that is unavailable and Chrome exposes the built-in `Translator` API for the language pair, it falls back to translating the visible English text back into the page language.

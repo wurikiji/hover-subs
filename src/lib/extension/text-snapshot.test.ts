@@ -49,4 +49,23 @@ describe('TextSnapshotRegistry', () => {
     const resolved = registry.resolveHoverTarget(target);
     expect(resolved?.sourceLanguage).toBe('ja');
   });
+
+  it('resolves nested translated text when hovering a wrapper element', () => {
+    document.body.innerHTML = '<div lang="ko" id="card"><span><strong>안녕하세요</strong></span></div>';
+
+    const strong = document.querySelector('strong') as HTMLElement;
+    const wrapper = document.getElementById('card') as HTMLElement;
+    const registry = new TextSnapshotRegistry();
+    registry.scan(document);
+
+    strong.firstChild!.textContent = 'Hello';
+    registry.captureTextNode(strong.firstChild as Text);
+
+    const resolved = registry.resolveHoverTarget(wrapper);
+    expect(resolved).toMatchObject({
+      currentText: 'Hello',
+      originalText: '안녕하세요',
+      sourceLanguage: 'ko'
+    });
+  });
 });
