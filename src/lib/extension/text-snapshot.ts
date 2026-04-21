@@ -57,7 +57,7 @@ function findTextNodeInSubtree(node: Node): Text | null {
 }
 
 export class TextSnapshotRegistry {
-  private readonly textRecords = new WeakMap<Text, TrackedRecord>();
+  private readonly textRecords = new WeakMap<Element, TrackedRecord>();
   private readonly elementRecords = new WeakMap<HTMLElement | HTMLInputElement | HTMLTextAreaElement, TrackedRecord>();
 
   scan(root: ParentNode): void {
@@ -76,18 +76,19 @@ export class TextSnapshotRegistry {
   }
 
   captureTextNode(node: Text): void {
-    const text = normalizeText(node.textContent);
-    if (!text) {
+    const parent = node.parentElement;
+    const text = normalizeText(parent?.textContent ?? node.textContent);
+    if (!text || !parent) {
       return;
     }
 
-    const existing = this.textRecords.get(node);
+    const existing = this.textRecords.get(parent);
     if (existing) {
       existing.currentText = text;
       return;
     }
 
-    this.textRecords.set(node, {
+    this.textRecords.set(parent, {
       originalText: text,
       currentText: text
     });
@@ -134,16 +135,17 @@ export class TextSnapshotRegistry {
     }
 
     if (target instanceof Text) {
-      const record = this.textRecords.get(target);
+      const parent = target.parentElement;
+      const record = parent ? this.textRecords.get(parent) : undefined;
       if (!record) {
         return null;
       }
 
       return {
-        anchor: target.parentElement ?? target,
+        anchor: parent ?? target,
         currentText: record.currentText,
         originalText: record.originalText,
-        sourceLanguage: this.resolveLanguage(target.parentElement)
+        sourceLanguage: this.resolveLanguage(parent)
       };
     }
 

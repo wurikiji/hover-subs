@@ -68,4 +68,23 @@ describe('TextSnapshotRegistry', () => {
       sourceLanguage: 'ko'
     });
   });
+
+  it('preserves the original text when translation replaces the text node', () => {
+    document.body.innerHTML = '<div lang="ko" id="card"><span><strong>안녕하세요</strong></span></div>';
+
+    const strong = document.querySelector('strong') as HTMLElement;
+    const wrapper = document.getElementById('card') as HTMLElement;
+    const registry = new TextSnapshotRegistry();
+    registry.scan(document);
+
+    strong.textContent = 'Hello';
+    registry.captureTextNode(strong.firstChild as Text);
+
+    const resolved = registry.resolveHoverTarget(wrapper);
+    expect(resolved).toMatchObject({
+      currentText: 'Hello',
+      originalText: '안녕하세요',
+      sourceLanguage: 'ko'
+    });
+  });
 });
