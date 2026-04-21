@@ -20,6 +20,7 @@ describe('createHoverRuntime', () => {
     const hide = vi.fn();
     const move = vi.fn();
     const resolveHoverTarget = vi.fn().mockReturnValue(hoverTarget());
+    const resolveHoverTargetAtPoint = vi.fn().mockReturnValue(hoverTarget());
     const translateBack = vi.fn();
     const settings: HoverSettings = {
       modifiers: {
@@ -32,6 +33,7 @@ describe('createHoverRuntime', () => {
 
     const runtime = createHoverRuntime({
       resolveHoverTarget,
+      resolveHoverTargetAtPoint,
       translateBack,
       tooltip: { show, hide, move },
       getSettings: () => settings
@@ -55,6 +57,7 @@ describe('createHoverRuntime', () => {
     });
     expect(show).toHaveBeenCalledWith('Hola mundo', { x: 10, y: 20 });
     expect(move).toHaveBeenCalledWith({ x: 10, y: 20 });
+    expect(resolveHoverTargetAtPoint).toHaveBeenCalledWith(10, 20, document.body);
 
     runtime.handleModifierChange({ ctrlKey: false, altKey: true });
     expect(hide).toHaveBeenCalled();
@@ -73,6 +76,12 @@ describe('createHoverRuntime', () => {
 
     const runtime = createHoverRuntime({
       resolveHoverTarget,
+      resolveHoverTargetAtPoint: vi.fn().mockReturnValue(
+        hoverTarget({
+          originalText: null,
+          sourceLanguage: 'ja'
+        })
+      ),
       translateBack,
       tooltip: { show, hide: vi.fn(), move: vi.fn() },
       getSettings: () => ({
@@ -103,6 +112,7 @@ describe('createHoverRuntime', () => {
 
     const runtime = createHoverRuntime({
       resolveHoverTarget,
+      resolveHoverTargetAtPoint: vi.fn().mockReturnValue(hoverTarget()),
       translateBack: vi.fn(),
       tooltip: { show, hide: vi.fn(), move: vi.fn() },
       getSettings: () => ({
@@ -136,5 +146,49 @@ describe('createHoverRuntime', () => {
       target: document.body
     });
     expect(show).toHaveBeenCalledWith('Hola mundo', { x: 8, y: 9 });
+  });
+
+  it('shows the tooltip when modifiers are pressed after the pointer is already hovering', async () => {
+    const show = vi.fn();
+    const hide = vi.fn();
+    const move = vi.fn();
+    const resolveHoverTarget = vi.fn().mockReturnValue(hoverTarget());
+
+    const runtime = createHoverRuntime({
+      resolveHoverTarget,
+      resolveHoverTargetAtPoint: vi.fn().mockReturnValue(hoverTarget()),
+      translateBack: vi.fn(),
+      tooltip: { show, hide, move },
+      getSettings: () => ({
+        modifiers: {
+          ctrl: true,
+          alt: true,
+          shift: false,
+          meta: false
+        }
+      })
+    });
+
+    await runtime.handlePointerMove({
+      ctrlKey: false,
+      altKey: false,
+      shiftKey: false,
+      metaKey: false,
+      clientX: 21,
+      clientY: 34,
+      target: document.body
+    });
+    expect(show).not.toHaveBeenCalled();
+
+    await runtime.handleModifierChange({
+      ctrlKey: true,
+      altKey: true,
+      shiftKey: false,
+      metaKey: false
+    });
+
+    expect(show).toHaveBeenCalledWith('Hola mundo', { x: 21, y: 34 });
+    expect(move).toHaveBeenCalledWith({ x: 21, y: 34 });
+    expect(hide).not.toHaveBeenCalled();
   });
 });

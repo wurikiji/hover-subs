@@ -43,6 +43,10 @@ if (!target) {
   throw new Error("popup-root element was not found");
 }
 
+if (location.pathname.endsWith("/index.html")) {
+  history.replaceState(history.state, "", "/");
+}
+
 const [kit, app] = await Promise.all([
   import("${startPath}"),
   import("${appPath}")

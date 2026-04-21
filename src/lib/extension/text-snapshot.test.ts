@@ -87,4 +87,46 @@ describe('TextSnapshotRegistry', () => {
       sourceLanguage: 'ko'
     });
   });
+
+  it('inherits original text and language when chrome wraps translated text in font tags', () => {
+    document.body.innerHTML = '<div lang="ko" id="card"><strong id="copy">호기심 충족</strong></div>';
+
+    const strong = document.getElementById('copy') as HTMLElement;
+    const registry = new TextSnapshotRegistry();
+    registry.scan(document);
+
+    strong.innerHTML = '<font dir="auto" style="vertical-align: inherit;">Curiosity Satisfaction</font>';
+
+    const resolved = registry.resolveHoverTarget(strong);
+    expect(resolved).toMatchObject({
+      currentText: 'Curiosity Satisfaction',
+      originalText: '호기심 충족',
+      sourceLanguage: 'ko'
+    });
+  });
+
+  it('prefers the most specific hovered text candidate from elementsAtPoint', () => {
+    document.body.innerHTML = `
+      <div id="card">
+        <div id="brand">AgroSuper</div>
+        <div id="title">Imported Pork Jowl for Grilling 400g</div>
+      </div>
+    `;
+
+    const card = document.getElementById('card') as HTMLElement;
+    const title = document.getElementById('title') as HTMLElement;
+    const registry = new TextSnapshotRegistry();
+    registry.scan(document);
+
+    const originalElementsFromPoint = document.elementsFromPoint;
+    document.elementsFromPoint = () => [card, title];
+
+    const resolved = registry.resolveHoverTargetAtPoint(20, 20, card);
+    expect(resolved).toMatchObject({
+      currentText: 'Imported Pork Jowl for Grilling 400g',
+      originalText: 'Imported Pork Jowl for Grilling 400g'
+    });
+
+    document.elementsFromPoint = originalElementsFromPoint;
+  });
 });

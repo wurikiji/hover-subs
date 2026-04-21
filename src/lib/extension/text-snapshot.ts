@@ -3,6 +3,7 @@ import type { HoverTarget } from './dom-types';
 type TrackedRecord = {
   originalText: string;
   currentText: string;
+  sourceLanguage: string | null;
 };
 
 function normalizeText(text: string | null | undefined): string {
@@ -56,6 +57,38 @@ function findTextNodeInSubtree(node: Node): Text | null {
   return null;
 }
 
+function findDirectTextNode(element: Element): Text | null {
+  for (const child of element.childNodes) {
+    if (child instanceof Text && normalizeText(child.textContent)) {
+      return child;
+    }
+  }
+
+  return null;
+}
+
+function isTranslationWrapper(element: Element): boolean {
+  return element.tagName === 'FONT';
+}
+
+function findTextNodeAtPoint(x: number, y: number): Text | null {
+  if (document.caretPositionFromPoint) {
+    const caret = document.caretPositionFromPoint(x, y);
+    if (caret?.offsetNode instanceof Text && normalizeText(caret.offsetNode.textContent)) {
+      return caret.offsetNode;
+    }
+  }
+
+  if (document.caretRangeFromPoint) {
+    const range = document.caretRangeFromPoint(x, y);
+    if (range?.startContainer instanceof Text && normalizeText(range.startContainer.textContent)) {
+      return range.startContainer;
+    }
+  }
+
+  return null;
+}
+
 export class TextSnapshotRegistry {
   private readonly textRecords = new WeakMap<Element, TrackedRecord>();
   private readonly elementRecords = new WeakMap<HTMLElement | HTMLInputElement | HTMLTextAreaElement, TrackedRecord>();
@@ -77,7 +110,7 @@ export class TextSnapshotRegistry {
 
   captureTextNode(node: Text): void {
     const parent = node.parentElement;
-    const text = normalizeText(parent?.textContent ?? node.textContent);
+    const text = normalizeText(node.textContent);
     if (!text || !parent) {
       return;
     }
@@ -88,9 +121,13 @@ export class TextSnapshotRegistry {
       return;
     }
 
+    const inherited = isTranslationWrapper(parent) ? this.findAncestorRecord(parent) : null;
+    const sourceLanguage = inherited?.sourceLanguage ?? this.resolveLanguage(parent);
+
     this.textRecords.set(parent, {
-      originalText: text,
-      currentText: text
+      originalText: inherited?.originalText ?? text,
+      currentText: text,
+      sourceLanguage
     });
   }
 
@@ -108,7 +145,8 @@ export class TextSnapshotRegistry {
 
     this.elementRecords.set(node, {
       originalText: text,
-      currentText: text
+      currentText: text,
+      sourceLanguage: this.resolveLanguage(node)
     });
   }
 
@@ -145,7 +183,7 @@ export class TextSnapshotRegistry {
         anchor: parent ?? target,
         currentText: record.currentText,
         originalText: record.originalText,
-        sourceLanguage: this.resolveLanguage(parent)
+        sourceLanguage: record.sourceLanguage
       };
     }
 
@@ -160,7 +198,7 @@ export class TextSnapshotRegistry {
         anchor: target,
         currentText: record.currentText,
         originalText: record.originalText,
-        sourceLanguage: this.resolveLanguage(target)
+        sourceLanguage: record.sourceLanguage
       };
     }
 
@@ -180,6 +218,37 @@ export class TextSnapshotRegistry {
     return null;
   }
 
+  resolveHoverTargetAtPoint(x: number, y: number, fallbackTarget: EventTarget | null): HoverTarget | null {
+    const textNode = findTextNodeAtPoint(x, y);
+    if (textNode) {
+      this.captureTextNode(textNode);
+      return this.resolveHoverTarget(textNode);
+    }
+
+    if (document.elementsFromPoint) {
+      const elements = document.elementsFromPoint(x, y);
+      for (const element of elements) {
+        const directTextNode = findDirectTextNode(element);
+        if (directTextNode) {
+          this.captureTextNode(directTextNode);
+          const resolved = this.resolveHoverTarget(directTextNode);
+          if (resolved) {
+            return resolved;
+          }
+        }
+      }
+
+      for (const element of elements) {
+        const resolved = this.resolveHoverTarget(element);
+        if (resolved) {
+          return resolved;
+        }
+      }
+    }
+
+    return this.resolveHoverTarget(fallbackTarget);
+  }
+
   private resolveLanguage(node: Element | null | undefined): string | null {
     const nearest = node?.closest('[lang]');
     if (nearest) {
@@ -187,5 +256,19 @@ export class TextSnapshotRegistry {
     }
 
     return normalizeLanguage(document.documentElement.lang);
+  }
+
+  private findAncestorRecord(node: Element): TrackedRecord | null {
+    let current = node.parentElement;
+    while (current) {
+      const record = this.textRecords.get(current);
+      if (record) {
+        return record;
+      }
+
+      current = current.parentElement;
+    }
+
+    return null;
   }
 }

@@ -29,6 +29,7 @@ function isModifierActive(snapshot: ModifierSnapshot, settings: HoverSettings): 
 
 type RuntimeDependencies = {
   resolveHoverTarget: TextSnapshotRegistry['resolveHoverTarget'];
+  resolveHoverTargetAtPoint?: TextSnapshotRegistry['resolveHoverTargetAtPoint'];
   translateBack: TranslatorService['translateBack'];
   tooltip: TooltipAdapter;
   getSettings?: () => HoverSettings;
@@ -36,47 +37,75 @@ type RuntimeDependencies = {
 
 export function createHoverRuntime(dependencies: RuntimeDependencies) {
   let active = false;
+  let lastPointerSnapshot: PointerSnapshot | null = null;
   const getSettings = (): HoverSettings => normalizeSettings(dependencies.getSettings?.() ?? DEFAULT_SETTINGS);
 
+  async function evaluatePointer(snapshot: PointerSnapshot): Promise<void> {
+    const currentlyActive = isModifierActive(snapshot, getSettings());
+    if (!currentlyActive) {
+      active = false;
+      return;
+    }
+
+    active = true;
+    const position = { x: snapshot.clientX, y: snapshot.clientY };
+    const hoverTarget = dependencies.resolveHoverTargetAtPoint
+      ? dependencies.resolveHoverTargetAtPoint(position.x, position.y, snapshot.target)
+      : dependencies.resolveHoverTarget(snapshot.target);
+    if (!hoverTarget) {
+      dependencies.tooltip.hide();
+      return;
+    }
+
+    dependencies.tooltip.move(position);
+
+    if (hoverTarget.originalText && hoverTarget.originalText !== hoverTarget.currentText) {
+      dependencies.tooltip.show(hoverTarget.originalText, position);
+      return;
+    }
+
+    const fallback = await dependencies.translateBack(hoverTarget.currentText, hoverTarget.sourceLanguage);
+    if (!active || !fallback) {
+      dependencies.tooltip.hide();
+      return;
+    }
+
+    dependencies.tooltip.show(fallback, position);
+  }
+
   return {
-    handleModifierChange(snapshot: ModifierSnapshot): void {
+    async handleModifierChange(snapshot: ModifierSnapshot): Promise<void> {
       active = isModifierActive(snapshot, getSettings());
       if (!active) {
         dependencies.tooltip.hide();
+        return;
+      }
+
+      if (lastPointerSnapshot) {
+        await evaluatePointer({
+          ...lastPointerSnapshot,
+          ctrlKey: snapshot.ctrlKey,
+          altKey: snapshot.altKey,
+          shiftKey: snapshot.shiftKey,
+          metaKey: snapshot.metaKey
+        });
       }
     },
     async handlePointerMove(snapshot: PointerSnapshot): Promise<void> {
-      const currentlyActive = isModifierActive(snapshot, getSettings());
-      if (!currentlyActive) {
-        active = false;
-        return;
-      }
-
-      active = true;
-      const position = { x: snapshot.clientX, y: snapshot.clientY };
-      const hoverTarget = dependencies.resolveHoverTarget(snapshot.target);
-      if (!hoverTarget) {
-        dependencies.tooltip.hide();
-        return;
-      }
-
-      dependencies.tooltip.move(position);
-
-      if (hoverTarget.originalText && hoverTarget.originalText !== hoverTarget.currentText) {
-        dependencies.tooltip.show(hoverTarget.originalText, position);
-        return;
-      }
-
-      const fallback = await dependencies.translateBack(hoverTarget.currentText, hoverTarget.sourceLanguage);
-      if (!active || !fallback) {
-        dependencies.tooltip.hide();
-        return;
-      }
-
-      dependencies.tooltip.show(fallback, position);
+      lastPointerSnapshot = {
+        ctrlKey: !!snapshot.ctrlKey,
+        altKey: !!snapshot.altKey,
+        shiftKey: !!snapshot.shiftKey,
+        metaKey: !!snapshot.metaKey,
+        clientX: snapshot.clientX,
+        clientY: snapshot.clientY,
+        target: snapshot.target
+      };
+      await evaluatePointer(snapshot);
     },
     hide(): void {
       active = false;
+      lastPointerSnapshot = null;
       dependencies.tooltip.hide();
     }
   };
@@ -89,6 +118,7 @@ export function startHoverSubs(): void {
   let settings = DEFAULT_SETTINGS;
   const runtime = createHoverRuntime({
     resolveHoverTarget: registry.resolveHoverTarget.bind(registry),
+    resolveHoverTargetAtPoint: registry.resolveHoverTargetAtPoint.bind(registry),
     translateBack: translatorService.translateBack.bind(translatorService),
     tooltip,
     getSettings: () => settings
@@ -110,17 +140,25 @@ export function startHoverSubs(): void {
   });
 
   document.addEventListener('keydown', (event) => {
-    runtime.handleModifierChange(event);
+    void runtime.handleModifierChange(event);
   });
 
   document.addEventListener('keyup', (event) => {
-    runtime.handleModifierChange(event);
+    void runtime.handleModifierChange(event);
   });
 
   document.addEventListener(
     'pointermove',
     (event) => {
-      void runtime.handlePointerMove(event);
+      void runtime.handlePointerMove({
+        ctrlKey: event.ctrlKey,
+        altKey: event.altKey,
+        shiftKey: event.shiftKey,
+        metaKey: event.metaKey,
+        clientX: event.clientX,
+        clientY: event.clientY,
+        target: event.target
+      });
     },
     true
   );
